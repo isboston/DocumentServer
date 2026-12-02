@@ -1,0 +1,14 @@
+name: Verify DocumentServer issue 515
+on:
+  push:
+    branches: [verify-issue-515-ca]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y nginx
+      - run: bash verify.sh

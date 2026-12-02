@@ -1,0 +1,19 @@
+--- a/build/scripts/standalone/entrypoint.sh
++++ b/build/scripts/standalone/entrypoint.sh
+@@ -479,6 +479,16 @@ if [ -n "${SSL_CERTIFICATE_PATH:-}" ] && [ -n "${SSL_KEY_PATH:-}" ] \
+   sed -i "s,{{SSL_CERTIFICATE_PATH}},${SSL_CERTIFICATE_PATH}," "$NGINX_DS_CONF"
+   sed -i "s,{{SSL_KEY_PATH}},${SSL_KEY_PATH}," "$NGINX_DS_CONF"
+   sed -i "s,ssl_verify_client [^;]*;,ssl_verify_client ${SSL_VERIFY_CLIENT};," "$NGINX_DS_CONF"
++  if [ -n "${SSL_CA_PATH:-}" ]; then
++    if [ ! -f "$SSL_CA_PATH" ] || [ ! -r "$SSL_CA_PATH" ]; then
++      echo "SSL_CA_PATH must point to a readable CA file: $SSL_CA_PATH" >&2
++      exit 1
++    fi
++    ca_path=${SSL_CA_PATH//\\/\\\\}
++    ca_path=${ca_path//\"/\\\"}
++    printf '  ssl_client_certificate "%s";\n' "$ca_path" |
++      sed -i '/^[[:space:]]*ssl_verify_client /r /dev/stdin' "$NGINX_DS_CONF"
++  fi
+   if [ -n "${SSL_DHPARAM_PATH:-}" ] && [ -r "$SSL_DHPARAM_PATH" ]; then
+     sed -i "s,\(#* *\)\?\(ssl_dhparam \).*\(;\)$,\2${SSL_DHPARAM_PATH}\3," "$NGINX_DS_CONF"
+   else
