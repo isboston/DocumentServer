@@ -1,0 +1,30 @@
+name: Inspect DocumentServer DEB on Ubuntu
+on: [push]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eu
+          curl -fLsS --retry 3 -o server.deb https://github.com/Euro-Office/DocumentServer/releases/download/v9.3.8/euro-office-documentserver_9.3.8-0_amd64.deb
+          dpkg-deb -f server.deb Depends
+          mkdir unpack
+          dpkg-deb -x server.deb unpack
+          find unpack -iname '*libxml2*' -o -iname '*libcurl*'
+          python3 - <<'PY'
+          import os,subprocess
+          for d,_,files in os.walk('unpack'):
+              for f in files:
+                  p=os.path.join(d,f)
+                  if os.path.islink(p): continue
+                  with open(p,'rb') as fp:
+                      if fp.read(4)!=b'\x7fELF': continue
+                  out=subprocess.run(['readelf','-dW',p],capture_output=True,text=True).stdout
+                  if 'libxml2.so' in out: print(p,[l.strip() for l in out.splitlines() if 'libxml2.so' in l or 'RUNPATH' in l or 'RPATH' in l])
+          PY
+          for v in 26.04 24.04; do
+            docker run --rm -v "$PWD:/test:ro" ubuntu:$v sh -ec 'apt-get update -qq; apt-cache policy libxml2 libxml2-16 libcurl3-gnutls libcurl3t64-gnutls; apt-get -s install /test/server.deb >/tmp/apt 2>&1 && echo "original resolves" || tail -20 /tmp/apt; mkdir -p /tmp/mock/DEBIAN; dpkg-deb -f /test/server.deb | sed -E "/^Depends:/s/, libxml2( \([^)]*\))?([,]|$)/\2/" >/tmp/mock/DEBIAN/control; dpkg-deb -b /tmp/mock /tmp/probe.deb; apt-get -s install /tmp/probe.deb >/tmp/apt 2>&1 && echo "without explicit libxml2 resolves" || tail -20 /tmp/apt'
+          done
