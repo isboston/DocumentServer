@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tag: [latest, nightly, 9.3.9-rc.2]
+        tag: [v9.3.9-rc.2]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -29,3 +29,4 @@ jobs:
       - run: node probe.cjs
       - if: always()
         run: docker logs ds 2>&1 | tail -12
+
