@@ -13,7 +13,7 @@ const srv=http.createServer((req,res)=>{
  console.log(xml.match(/<action [^>]*ext="txt"[^>]*>/g)?.slice(0,4))
  const src=xml.match(/<action name="view" ext="txt" urlsrc="([^"]+)"/)[1].replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&').replace(/<[^>]*>/g,'')
  for(const id of ['control','report']){
- const p=await b.newPage()
+ const p=await b.newPage({deviceScaleFactor:2})
  p.on('pageerror',e=>console.log('error',e.message.slice(0,100)))
  const url=src+'embed=1&WOPISrc='+encodeURIComponent('http://host.docker.internal:8787/wopi/files/'+id)
  console.log('opening',url)
@@ -23,16 +23,13 @@ const srv=http.createServer((req,res)=>{
  for(const f of p.frames()){
  console.log('frame',f.url().split('?')[0],(await f.locator('body').innerText()).slice(0,140))
  if(!f.url().includes('documenteditor/'))continue
- try{
- await f.locator('#box-tools button').click({timeout:5000})
- await f.locator('#idt-search').click({timeout:3000})
- const input=f.locator('#search-bar-text')
- for(const word of ['Regel','ampersand',id==='control'?'B en W':'B&W']){
- await input.fill(word,{timeout:2500});await input.press('Enter');await p.waitForTimeout(1300)
- console.log('RESULT',id,word,await f.locator('#search-bar-results').textContent({timeout:2000}))
- }
- }catch(e){console.log('ui',e.message.slice(0,200))}
- console.log('api',await f.evaluate(()=>{const a=window.editor||window.Asc?.editor; if(!a)return Object.keys(window).filter(k=>k.includes('ditor'));a.asc_selectAll?.();return [a.asc_GetSelectedText?.(),typeof a.asc_selectAll]}).catch(e=>e.message))
+ await p.screenshot({path:id+'.png'})
+ await p.context().grantPermissions(['clipboard-read','clipboard-write'])
+ await p.mouse.click(510,240)
+ await p.keyboard.press('Control+a')
+ await p.keyboard.press('Control+c')
+ await p.waitForTimeout(1000)
+ console.log('RESULT',id,JSON.stringify(await p.evaluate(()=>navigator.clipboard.readText()).catch(e=>e.message)),await f.evaluate(()=>window.editor?.asc_GetSelectedText?.()).catch(e=>e.message))
  }
  await p.close()
  }
