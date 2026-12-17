@@ -6,8 +6,8 @@ name: Entrypoint Regression Tests
 on:
   push:
     branches:
-      - main
-  pull_request:
+      - verify/678
+
 
 permissions:
   contents: read
@@ -22,6 +22,7 @@ jobs:
         timeout-minutes: 2
         with:
           persist-credentials: false
+          fetch-depth: 15
 
       - name: Install entrypoint test tools
         timeout-minutes: 3
@@ -43,6 +44,13 @@ jobs:
             sh -n "$script"
           done
 
+      - name: Reproduce issue 678 on main
+        run: |
+          git restore --source=1466a94 -- build/scripts/redis-topology.sh build/scripts/orchestrated/docker-entrypoint.sh
+          if bash build/scripts/orchestrated/docker-entrypoint.tests.sh >/tmp/before 2>&1; then exit 1; fi
+          grep -F 'local_sentinel_password' /tmp/before
+          grep -F 'redis-master' /tmp/before
+          git restore -- build/scripts/redis-topology.sh build/scripts/orchestrated/docker-entrypoint.sh
       - name: Test orchestrated Redis configuration
         timeout-minutes: 2
         run: bash build/scripts/orchestrated/docker-entrypoint.tests.sh
@@ -58,3 +66,4 @@ jobs:
         run: |
           timeout -k 5s 300s docker pull ghcr.io/euro-office/documentserver:latest-dev
           bash build/scripts/standalone/entrypoint.tests.sh --services
+
