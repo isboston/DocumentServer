@@ -102,8 +102,6 @@ redis_topology_init() {
   REDIS_SENTINEL_NODES_JSON='[]'
   REDIS_CLUSTER_NODES_JSON='[]'
   redis_keep_config_sentinel_nodes=false
-  redis_sentinel_fallback=false
-  redis_sentinel_default_name=false
   if [ "$REDIS_SENTINEL_REQUESTED" = true ] && [ "${REDIS_SENTINEL_LOCAL_FALLBACK:-true}" != true ] \
     && [ -z "${REDIS_SENTINEL_NODES:-}" ]; then
     if [ "${REDIS_SENTINEL_IN_CONFIG:-false}" = true ]; then
@@ -121,7 +119,6 @@ redis_topology_init() {
   fi
 
   if [ "$REDIS_SENTINEL_REQUESTED" = true ]; then
-    [ -n "${REDIS_SENTINEL_GROUP_NAME:-}" ] || redis_sentinel_default_name=true
     REDIS_SENTINEL_GROUP_NAME="${REDIS_SENTINEL_GROUP_NAME:-mymaster}"
     case "$REDIS_SENTINEL_GROUP_NAME" in
       *[![:print:]]*|*[[:space:]]*)
@@ -133,7 +130,6 @@ redis_topology_init() {
       REDIS_SENTINEL_NODES_JSON=null
     else
       if [ -z "${REDIS_SENTINEL_NODES:-}" ]; then
-        redis_sentinel_fallback=true
         redis_require_port "${REDIS_SERVER_PORT:-6379}" REDIS_SERVER_PORT || return 1
         case "${REDIS_SERVER_HOST:-localhost}" in
           *:*) REDIS_SENTINEL_NODES="[${REDIS_SERVER_HOST}]:${REDIS_SERVER_PORT:-6379}" ;;
@@ -329,8 +325,6 @@ redis_merge_node_config() (
     --argjson serverTLS "${REDIS_SERVER_TLS:-false}" \
     --argjson sentinelTLS "${REDIS_SENTINEL_TLS:-false}" \
     --argjson sentinelUserSet "$sentinel_user_set" \
-    --argjson sentinelFallback "$redis_sentinel_fallback" \
-    --argjson defaultName "$redis_sentinel_default_name" \
     "$REDIS_EFFECTIVE_JQ_DEFS"'
     .[0] as $generated | .[1] as $override | .[2] as $file |
     def without_placeholder($path; $configured):
@@ -344,11 +338,6 @@ redis_merge_node_config() (
     else
       ($file * $override | redis_of) as $external |
       ($generated | redis_of) as $section |
-      # A server address is only a fallback when no Sentinel nodes were configured.
-      (if $sentinelFallback and ([$external.optionsSentinel | objects | .sentinelRootNodes | arrays | length > 0] | any) then
-        $section | del(.optionsSentinel.sentinelRootNodes) |
-        if $defaultName and $external.optionsSentinel.name then del(.optionsSentinel.name) else . end
-      else $section end) as $section |
 
       # Keep the placeholder only where no real password is configured.
       ($section |
