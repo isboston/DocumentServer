@@ -1,0 +1,45 @@
+name: Check presentation themes
+on:
+  push:
+    branches: [ci/themes-701]
+permissions:
+  contents: read
+jobs:
+  themes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_IMAGE: ghcr.io/euro-office/documentserver:nightly
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - run: npm ci
+      - run: npm run check
+      - run: npx playwright install chromium --with-deps
+      - run: docker pull "$E2E_IMAGE"
+      - name: Add fork-only checks for failure messages
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('frontend/tests/presentation/presentation-themes.spec.ts')
+          for case,change,reason,name in [
+              ('absent', 'delete w.AscCommon.g_defaultThemes;', 'Missing themes', 'Blank'),
+              ('missing', "w.AscCommon.g_defaultThemes = w.AscCommon.g_defaultThemes.filter(x => x !== 'Turtle');", 'Missing themes', 'Turtle'),
+              ('extra', "w.AscCommon.g_defaultThemes.push('ExtraTheme');", 'Unexpected themes', 'ExtraTheme')
+          ]:
+              s = p.read_text().replace('return w.AscCommon?',change+'\n      return w.AscCommon?')
+              s = s.replace('const missing =', 'expect(() => {\n    const missing =')
+              last = 'expect(themes).toHaveLength(THEMES.length);'
+              s = s.replace(last, last+'\n    }).toThrow(/'+reason+'.*'+name+'/s);')
+              s = s.replace('Presentation editor lists all built-in themes', 'Diagnostic: '+case)
+              p.with_name('diagnostic-'+case+'.spec.ts').write_text(s)
+          PY
+      - name: Run presentation suite and diagnostic checks
+        run: npm test -- --workers=2 --retries=0 presentation/
