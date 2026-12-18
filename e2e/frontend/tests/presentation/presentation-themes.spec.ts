@@ -56,7 +56,8 @@ test(
       return w.AscCommon.g_defaultThemes;
     });
 
-    expect(THEMES.filter((name) => !themes.includes(name)), 'Missing themes').toEqual([]);
+    const missing = THEMES.filter((name) => !themes.includes(name));
+    expect(missing, 'Missing themes').toEqual([]);
     expect(themes).toHaveLength(THEMES.length);
   },
 );

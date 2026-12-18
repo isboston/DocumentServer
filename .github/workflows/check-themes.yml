@@ -21,9 +21,10 @@ jobs:
         with:
           node-version: '26'
       - run: npm ci
-      - run: npm run check
       - run: npx playwright install chromium --with-deps
       - run: docker pull "$E2E_IMAGE"
+      - run: docker run --rm --entrypoint sh "$E2E_IMAGE" -c 'find /var/www -name themes.js -exec head -c 1000 {} \;'
+      - run: npm run check
       - name: Presentation tests
         run: npm test -- --workers=2 --retries=0 presentation/
       - name: Detect a missing theme
