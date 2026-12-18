@@ -17,5 +17,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: |
-          docker run --rm --entrypoint sh "$E2E_IMAGE" -c 'find /var/www -iname "*.theme" -o -path "*/slide/themes/*" | head -70; grep -in theme /app/ds/*.sh /usr/bin/*themes* 2>/dev/null |cut -c1-180 | head -35'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - run: npm ci
+      - run: npm run check
+      - run: npx playwright install chromium --with-deps
+      - run: docker pull "$E2E_IMAGE"
+      - name: Presentation tests
+        run: |
+          spec=frontend/tests/presentation/presentation-themes.spec.ts
+          sed -e "s/return w.AscCommon.g_defaultThemes;/return w.AscCommon.g_defaultThemes.filter(name => name !== 'Turtle');/" -e "s/const missing =/console.log('Loaded themes:', JSON.stringify(themes)); const missing =/" "$spec" > frontend/tests/presentation/missing-theme.spec.ts
+          status=0
+          npm test -- --workers=2 --retries=0 presentation/ > /tmp/results 2>&1 || status=$?
+          cat /tmp/results
+          test "$status" -eq 1
+          grep '1 failed' /tmp/results
+          grep '8 passed' /tmp/results
+          grep -E '\+ +"Turtle"' /tmp/results
