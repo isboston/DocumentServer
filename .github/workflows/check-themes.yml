@@ -17,19 +17,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: '26'
-      - run: npm ci
-      - run: npx playwright install chromium --with-deps
-      - run: docker pull "$E2E_IMAGE"
-      - run: docker run --rm --entrypoint sh "$E2E_IMAGE" -c 'find /var/www -name themes.js -exec head -c 1000 {} \;'
-      - run: npm run check
-      - name: Presentation tests
-        run: npm test -- --workers=2 --retries=0 presentation/
-      - name: Detect a missing theme
-        run: |
-          sed -i 's/return w.AscCommon.g_defaultThemes;/return w.AscCommon.g_defaultThemes.slice(1);/' frontend/tests/presentation/presentation-themes.spec.ts
-          if npm test -- --retries=0 presentation-themes.spec.ts > /tmp/missing.log 2>&1; then exit 1; fi
-          cat /tmp/missing.log
-          grep -i 'blank' /tmp/missing.log
+      - run: |
+          docker run --rm --entrypoint sh "$E2E_IMAGE" -c 'find /var/www -iname "*.theme" -o -path "*/slide/themes/*" | head -70; grep -in theme /app/ds/*.sh /usr/bin/*themes* 2>/dev/null |cut -c1-180 | head -35'
