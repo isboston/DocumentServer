@@ -6,7 +6,7 @@ name: Entrypoint Regression Tests
 on:
   push:
     branches:
-      - main
+      - verify/695-nodes
   pull_request:
 
 permissions:
@@ -42,6 +42,18 @@ jobs:
           for script in build/scripts/standalone/entrypoint.sh build/scripts/redis-topology.sh; do
             sh -n "$script"
           done
+
+      - name: Confirm both regression tests catch the broken behavior
+        working-directory: build/scripts/orchestrated
+        run: |
+          sed -i 's/\.\[1\] \* \.\[0\]/.[1]/' docker-entrypoint.sh
+          if bash docker-entrypoint.tests.sh >/tmp/nodes 2>&1; then exit 1; fi
+          grep -F node_config_sentinel_nodes /tmp/nodes || { tail /tmp/nodes; exit 1; }
+          git restore -- docker-entrypoint.sh
+          sed -i '/^sentinel_name=$/d' docker-entrypoint.sh
+          if bash docker-entrypoint.tests.sh >/tmp/name 2>&1; then exit 1; fi
+          grep -F local_sentinel_explicit_nodes /tmp/name || { tail /tmp/name; exit 1; }
+          git restore -- docker-entrypoint.sh
 
       - name: Test orchestrated Redis configuration
         timeout-minutes: 2
