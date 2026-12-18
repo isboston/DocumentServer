@@ -1,0 +1,34 @@
+name: Check presentation themes
+on:
+  push:
+    branches: [ci/themes-648]
+permissions:
+  contents: read
+jobs:
+  themes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_IMAGE: ghcr.io/euro-office/documentserver:nightly
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - run: npm ci
+      - run: npm run check
+      - run: npx playwright install chromium --with-deps
+      - run: docker pull "$E2E_IMAGE"
+      - name: Presentation tests
+        run: npm test -- --workers=2 --retries=0 presentation/
+      - name: Detect a missing theme
+        run: |
+          sed -i 's/return w.AscCommon.g_defaultThemes;/return w.AscCommon.g_defaultThemes.slice(1);/' frontend/tests/presentation/presentation-themes.spec.ts
+          if npm test -- --retries=0 presentation-themes.spec.ts > /tmp/missing.log 2>&1; then exit 1; fi
+          cat /tmp/missing.log
+          grep -i 'blank' /tmp/missing.log
