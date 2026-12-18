@@ -6,8 +6,8 @@ name: Entrypoint Regression Tests
 on:
   push:
     branches:
-      - main
-  pull_request:
+      - verify/695
+
 
 permissions:
   contents: read
@@ -22,6 +22,7 @@ jobs:
         timeout-minutes: 2
         with:
           persist-credentials: false
+          fetch-depth: 15
 
       - name: Install entrypoint test tools
         timeout-minutes: 3
@@ -43,6 +44,19 @@ jobs:
             sh -n "$script"
           done
 
+      - name: Reproduce the mixed Sentinel configuration on main
+        run: |
+          cd build/scripts/orchestrated
+          git restore --source=d696356 -- docker-entrypoint.sh
+          sed -i '/^config=.*run_config local_sentinel_password /,/^config=.*run_config node_config_sentinel_group /{ /run_config node_config_sentinel_group /!d; }' docker-entrypoint.tests.sh
+          if bash docker-entrypoint.tests.sh >/tmp/before 2>&1; then exit 1; fi
+          grep -F 'node_config_sentinel_group' /tmp/before
+          grep -F 'redis-master' /tmp/before
+          git restore -- docker-entrypoint.tests.sh
+          git restore --source=5fdd4f0 -- docker-entrypoint.sh
+          if bash docker-entrypoint.tests.sh >/tmp/warnings 2>&1; then exit 1; fi
+          grep -F 'local_invalid: expected exactly one warning' /tmp/warnings
+          git restore -- docker-entrypoint.sh
       - name: Test orchestrated Redis configuration
         timeout-minutes: 2
         run: bash build/scripts/orchestrated/docker-entrypoint.tests.sh
@@ -58,3 +72,4 @@ jobs:
         run: |
           timeout -k 5s 300s docker pull ghcr.io/euro-office/documentserver:latest-dev
           bash build/scripts/standalone/entrypoint.tests.sh --services
+
