@@ -1,0 +1,59 @@
+name: Verify CreateFile
+on:
+  push:
+    branches: [verify/709]
+permissions:
+  contents: read
+jobs:
+  builder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check template layout from bundle Dockerfile
+        run: |
+          git submodule update --init --depth 1 document-templates
+          { echo 'FROM scratch'; grep 'COPY document-templates/new/en-US/' build/.docker/bundle.bake.Dockerfile; } | docker build -f - --output type=local,dest=/tmp/layout .
+          for ext in docx xlsx pptx pdf; do
+            cmp document-templates/new/en-US/new.$ext /tmp/layout/build/documentserver/server/FileConverter/bin/empty/new.$ext
+          done
+      - name: Start isolated nightly
+        run: |
+          docker run -d --name ds -e JWT_ENABLED=false -e NODE_CONFIG='{"services":{"CoAuthoring":{"server":{"docbuilderEnable":true}}}}' ghcr.io/euro-office/documentserver:nightly
+          for i in {1..100}; do
+            if docker exec ds curl -fsS localhost/healthcheck 2>/dev/null | grep -q true; then break; fi
+            sleep 3
+          done
+          docker exec ds curl -fsS localhost/healthcheck
+          bin=/var/www/euro-office/documentserver/server/FileConverter/bin
+          docker exec ds test -x "$bin/x2t"
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+          cat > /tmp/create <<'SH'
+          set -eu
+          printf 'builder.CreateFile("%s");\nbuilder.SaveFile("pdf", "result.pdf");\nbuilder.CloseFile();\n' "$1" |
+            docker exec -i ds curl -sS --max-time 100 -H 'Content-Type: application/octet-stream' --data-binary @- http://localhost/docbuilder
+          SH
+      - name: Reproduce missing template
+        run: |
+          docker exec ds test ! -f "$BIN/empty/new.docx"
+          bash /tmp/create docx | tee /tmp/before
+          jq -e '.error == -3' /tmp/before
+      - name: Install staged files and verify PDF output
+        if: always()
+        run: |
+          set -eu
+          docker cp /tmp/layout/build/documentserver/server/FileConverter/bin/empty ds:"$BIN/"
+          for ext in docx xlsx pptx; do
+            echo "$ext"
+            bash /tmp/create "$ext" | tee /tmp/after
+            url=$(jq -er '.urls["result.pdf"]' /tmp/after)
+            docker exec ds curl -fsS "$url" > /tmp/result.pdf
+            head -c 5 /tmp/result.pdf | grep -F '%PDF-'
+            grep -aFq '%%EOF' /tmp/result.pdf
+          done
+      - if: failure()
+        run: |
+          docker logs ds 2>&1 | tail -20
+          docker exec ds sh -c 'ls -l /var/www/euro-office/documentserver/server/FileConverter/bin/empty; tail -30 /var/log/euro-office/documentserver/converter/out.log' || true
